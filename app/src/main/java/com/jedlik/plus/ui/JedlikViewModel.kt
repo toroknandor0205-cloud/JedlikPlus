@@ -1,326 +1,252 @@
 package com.jedlik.plus.ui
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.jedlik.plus.data.UserPreferences
 import com.jedlik.plus.data.UserProfile
-import com.jedlik.plus.data.entity.LunchTicket
-import com.jedlik.plus.data.entity.ScheduleItem
-import com.jedlik.plus.data.repository.JedlikRepository
-import com.jedlik.plus.network.JedlikApi
-import com.jedlik.plus.network.JedlikClass
-import com.jedlik.plus.network.LiveLesson
-import com.jedlik.plus.util.DateUtils
-import kotlinx.coroutines.delay
+import com.jedlik.plus.data.UserRole
+import com.jedlik.plus.data.network.EatrendApi
+import com.jedlik.plus.data.network.JedlikInfoApi
+import com.jedlik.plus.data.network.MenuDay
+import com.jedlik.plus.data.network.TimetableCardDto
+import com.jedlik.plus.data.network.TimetableOption
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.LocalTime
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
-data class JedlikUiState(
+data class UiState(
     val profile: UserProfile = UserProfile(),
-    val schedule: List<ScheduleItem> = emptyList(),
-    val lunchTickets: List<LunchTicket> = emptyList(),
-    val selectedDay: Int = DateUtils.todayDayOfWeek().coerceIn(1, 5),
-    val selectedWeek: String = "A",
-    val selectedClass: String = "11A",
-    val classes: List<JedlikClass> = emptyList(),
-    val liveLessons: List<LiveLesson> = emptyList(),
-    val isLoadingTimetable: Boolean = false,
-    val timetableError: String? = null,
-    val lastRefresh: String = "",
-    val loginError: String? = null,
-    val isLoggingIn: Boolean = false,
-    val isLoading: Boolean = true
+    val classes: List<TimetableOption> = emptyList(),
+    val teachers: List<TimetableOption> = emptyList(),
+    val rooms: List<TimetableOption> = emptyList(),
+    val cards: List<TimetableCardDto> = emptyList(),
+    val menuDays: List<MenuDay> = emptyList(),
+    val selectedDay: Int = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_WEEK).let {
+        when (it) {
+            java.util.Calendar.MONDAY -> 1
+            java.util.Calendar.TUESDAY -> 2
+            java.util.Calendar.WEDNESDAY -> 3
+            java.util.Calendar.THURSDAY -> 4
+            java.util.Calendar.FRIDAY -> 5
+            java.util.Calendar.SATURDAY -> 6
+            else -> 7
+        }
+    },
+    val loading: Boolean = false,
+    val offline: Boolean = false,
+    val message: String? = null
 )
 
-class JedlikViewModel(private val repository: JedlikRepository) : ViewModel() {
-
-    private val _selectedDay = MutableStateFlow(DateUtils.todayDayOfWeek().coerceIn(1, 5))
-    private val _selectedWeek = MutableStateFlow("A")
-    private val _selectedClass = MutableStateFlow("11A")
-    private val _classes = MutableStateFlow<List<JedlikClass>>(emptyList())
-    private val _liveLessons = MutableStateFlow<List<LiveLesson>>(emptyList())
-    private val _isLoadingTimetable = MutableStateFlow(false)
-    private val _timetableError = MutableStateFlow<String?>(null)
-    private val _lastRefresh = MutableStateFlow("")
-    private val _loginError = MutableStateFlow<String?>(null)
-    private val _isLoggingIn = MutableStateFlow(false)
-
-    private data class LiveBundle(
-        val selectedClass: String,
-        val classes: List<JedlikClass>,
-        val liveLessons: List<LiveLesson>,
-        val isLoadingTimetable: Boolean,
-        val timetableError: String?,
-        val lastRefresh: String,
-        val loginError: String?,
-        val isLoggingIn: Boolean
-    )
-
-    private val livePart1 = combine(
-        _selectedClass,
-        _classes,
-        _liveLessons,
-        _isLoadingTimetable,
-        _timetableError
-    ) { selectedClass, classes, liveLessons, loading, err ->
-        Triple(selectedClass, classes, liveLessons) to (loading to err)
-    }
-
-    private val liveBundle = combine(
-        livePart1,
-        _lastRefresh,
-        _loginError,
-        _isLoggingIn
-    ) { part1, lastRefresh, loginError, isLoggingIn ->
-        val (triple, loadErr) = part1
-        val (selectedClass, classes, liveLessons) = triple
-        val (loading, err) = loadErr
-        LiveBundle(
-            selectedClass = selectedClass,
-            classes = classes,
-            liveLessons = liveLessons,
-            isLoadingTimetable = loading,
-            timetableError = err,
-            lastRefresh = lastRefresh,
-            loginError = loginError,
-            isLoggingIn = isLoggingIn
-        )
-    }
-
-    val uiState: StateFlow<JedlikUiState> = combine(
-        repository.userProfile,
-        repository.getSchedule(),
-        repository.getAllLunchTickets(),
-        _selectedDay,
-        _selectedWeek
-    ) { profile, schedule, tickets, day, week ->
-        Triple(profile, schedule, tickets) to (day to week)
-    }.combine(liveBundle) { core, live ->
-        val (profile, schedule, tickets) = core.first
-        val (day, week) = core.second
-        JedlikUiState(
-            profile = profile,
-            schedule = schedule,
-            lunchTickets = tickets,
-            selectedDay = day,
-            selectedWeek = week.ifBlank { profile.preferredWeek },
-            selectedClass = live.selectedClass.ifBlank { profile.studentClass.ifBlank { "11A" } },
-            classes = live.classes,
-            liveLessons = live.liveLessons,
-            isLoadingTimetable = live.isLoadingTimetable,
-            timetableError = live.timetableError,
-            lastRefresh = live.lastRefresh,
-            loginError = live.loginError,
-            isLoggingIn = live.isLoggingIn,
-            isLoading = false
-        )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = JedlikUiState()
-    )
+class JedlikViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = UserPreferences(app)
+    private val _ui = MutableStateFlow(UiState())
+    val uiState: StateFlow<UiState> = _ui.asStateFlow()
 
     init {
         viewModelScope.launch {
-            repository.userProfile.collect { profile ->
-                if (profile.preferredWeek.isNotBlank()) {
-                    _selectedWeek.value = profile.preferredWeek
+            prefs.profileFlow.collect { profile ->
+                _ui.update { it.copy(profile = profile) }
+                if (profile.offlineTimetableJson.isNotBlank() && _ui.value.cards.isEmpty()) {
+                    restoreOfflineTimetable(profile.offlineTimetableJson)
                 }
-                if (profile.studentClass.isNotBlank()) {
-                    _selectedClass.value = profile.studentClass
+                if (profile.offlineMenuJson.isNotBlank() && _ui.value.menuDays.isEmpty()) {
+                    restoreOfflineMenu(profile.offlineMenuJson)
                 }
             }
         }
-        viewModelScope.launch {
-            try {
-                _classes.value = JedlikApi.fetchClasses()
-            } catch (_: Exception) {
-            }
-        }
-        viewModelScope.launch {
-            while (isActive) {
-                refreshTimetable()
-                delay(5 * 60 * 1000L)
-            }
-        }
+        refreshMeta()
+        refreshTimetable()
+        refreshMenu()
     }
 
-    fun selectDay(day: Int) {
-        _selectedDay.value = day
+    fun login(email: String, name: String) {
+        viewModelScope.launch { prefs.login(email, name) }
     }
 
-    fun selectWeek(week: String) {
-        _selectedWeek.value = week
-        viewModelScope.launch { repository.updateProfile(week = week) }
+    fun logout() {
+        viewModelScope.launch { prefs.logout() }
     }
 
-    fun selectClass(classShort: String) {
-        _selectedClass.value = classShort
+    fun selectDay(day: Int) { _ui.update { it.copy(selectedDay = day) } }
+
+    fun setTimetableMode(mode: String) {
+        val p = _ui.value.profile
         viewModelScope.launch {
-            repository.updateProfile(studentClass = classShort)
+            prefs.setTimetableSelection(mode, p.selectedClass, p.selectedTeacher, p.selectedRoom)
             refreshTimetable()
+        }
+    }
+
+    fun selectClass(short: String) {
+        val p = _ui.value.profile
+        viewModelScope.launch {
+            prefs.setTimetableSelection("class", short, p.selectedTeacher, p.selectedRoom)
+            refreshTimetable()
+        }
+    }
+
+    fun selectTeacher(short: String) {
+        val p = _ui.value.profile
+        viewModelScope.launch {
+            prefs.setTimetableSelection("teacher", p.selectedClass, short, p.selectedRoom)
+            refreshTimetable()
+        }
+    }
+
+    fun selectRoom(short: String) {
+        val p = _ui.value.profile
+        viewModelScope.launch {
+            prefs.setTimetableSelection("classroom", p.selectedClass, p.selectedTeacher, short)
+            refreshTimetable()
+        }
+    }
+
+    fun refreshMeta() {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    Triple(JedlikInfoApi.fetchClasses(), JedlikInfoApi.fetchTeachers(), JedlikInfoApi.fetchRooms())
+                }
+            }.onSuccess { (c, t, r) ->
+                _ui.update { it.copy(classes = c, teachers = t, rooms = r, offline = false) }
+            }.onFailure {
+                _ui.update { it.copy(offline = true, message = "Offline – metaadatok cache-ből") }
+            }
         }
     }
 
     fun refreshTimetable() {
         viewModelScope.launch {
-            val cls = _selectedClass.value.ifBlank { "11A" }
-            _isLoadingTimetable.value = true
-            _timetableError.value = null
-            try {
-                _liveLessons.value = JedlikApi.fetchCards(cls, LocalDate.now())
-                _lastRefresh.value = LocalTime.now().withSecond(0).withNano(0).toString()
-            } catch (e: Exception) {
-                _timetableError.value = e.message ?: "Órarend betöltési hiba"
-            } finally {
-                _isLoadingTimetable.value = false
+            _ui.update { it.copy(loading = true, message = null) }
+            val p = _ui.value.profile
+            val (type, code) = when (p.timetableMode) {
+                "teacher" -> "teacher" to p.selectedTeacher.ifBlank { _ui.value.teachers.firstOrNull()?.short.orEmpty() }
+                "classroom" -> "classroom" to p.selectedRoom.ifBlank { _ui.value.rooms.firstOrNull()?.short.orEmpty() }
+                else -> "class" to p.selectedClass.ifBlank { "09A" }
             }
-        }
-    }
-
-    fun updateProfile(name: String, studentClass: String, code: String) {
-        viewModelScope.launch {
-            repository.updateProfile(name = name, studentClass = studentClass, code = code)
-        }
-    }
-
-    fun login(email: String, password: String) {
-        viewModelScope.launch {
-            _isLoggingIn.value = true
-            _loginError.value = null
-            try {
-                if (!JedlikApi.isAllowedEmail(email)) {
-                    error("Csak @students.jedlik.eu vagy @jedlik.eu email engedélyezett")
+            if (code.isBlank()) {
+                _ui.update { it.copy(loading = false, message = "Válassz osztályt / tanárt / termet") }
+                return@launch
+            }
+            runCatching {
+                withContext(Dispatchers.IO) { JedlikInfoApi.fetchCards(type, code) }
+            }.onSuccess { cards ->
+                _ui.update { it.copy(cards = cards, loading = false, offline = false) }
+                prefs.saveOfflineTimetable(cardsToJson(cards), "$type:$code")
+            }.onFailure {
+                val cached = _ui.value.profile.offlineTimetableJson
+                if (cached.isNotBlank()) {
+                    restoreOfflineTimetable(cached)
+                    _ui.update {
+                        it.copy(
+                            loading = false,
+                            offline = true,
+                            message = "Offline – utolsó betöltött órarend (${_ui.value.profile.offlineTimetableLabel})"
+                        )
+                    }
+                } else {
+                    _ui.update { it.copy(loading = false, offline = true, message = "Nincs hálózat és nincs mentett órarend") }
                 }
-                val result = JedlikApi.login(email, password)
-                repository.updateProfile(
-                    name = result.name,
-                    studentClass = result.studentClass.ifBlank { _selectedClass.value },
-                    code = result.omIdentifier,
-                    email = result.loginName,
-                    token = result.token
-                )
-                if (result.studentClass.isNotBlank()) {
-                    _selectedClass.value = result.studentClass
-                    refreshTimetable()
-                }
-            } catch (e: Exception) {
-                _loginError.value = e.message ?: "Bejelentkezés sikertelen"
-            } finally {
-                _isLoggingIn.value = false
             }
         }
     }
 
-    fun logout() {
-        viewModelScope.launch { repository.clearSession() }
-    }
-
-    fun addOrUpdateScheduleItem(item: ScheduleItem) {
+    fun refreshMenu() {
         viewModelScope.launch {
-            if (item.id == 0L) repository.insertScheduleItem(item)
-            else repository.updateScheduleItem(item)
-        }
-    }
-
-    fun deleteScheduleItem(item: ScheduleItem) {
-        viewModelScope.launch { repository.deleteScheduleItem(item) }
-    }
-
-    suspend fun exportSchedule(): String {
-        return repository.exportScheduleJson(uiState.value.schedule)
-    }
-
-    fun importSchedule(json: String) {
-        viewModelScope.launch {
-            try {
-                repository.importScheduleJson(json)
-            } catch (_: Exception) {
+            runCatching {
+                withContext(Dispatchers.IO) { EatrendApi.fetchCurrentWeekMenu() }
+            }.onSuccess { days ->
+                _ui.update { it.copy(menuDays = days) }
+                prefs.saveOfflineMenu(menuToJson(days))
+            }.onFailure {
+                val cached = _ui.value.profile.offlineMenuJson
+                if (cached.isNotBlank()) restoreOfflineMenu(cached)
             }
         }
     }
 
-    fun scheduleForSelectedDay(): List<ScheduleItem> {
-        val state = uiState.value
-        val live = state.liveLessons
-            .filter { it.dayOfWeek == state.selectedDay }
-            .filter {
-                it.week.contains(state.selectedWeek, ignoreCase = true) ||
-                    it.week.equals("AB", true) || it.week.isBlank()
-            }
-            .sortedBy { it.period }
-        if (live.isNotEmpty()) {
-            return live.map {
-                ScheduleItem(
-                    dayOfWeek = it.dayOfWeek,
-                    weekType = it.week,
-                    period = it.period,
-                    startTime = it.startTime,
-                    endTime = it.endTime,
-                    subject = it.subject,
-                    room = it.room,
-                    teacher = it.teacher
-                )
-            }
-        }
-        return state.schedule
-            .filter { it.dayOfWeek == state.selectedDay && (it.weekType == state.selectedWeek || it.weekType == "AB") }
-            .sortedBy { it.period }
+    fun cardsForSelectedDay(): List<TimetableCardDto> {
+        val day = _ui.value.selectedDay
+        return _ui.value.cards.filter { it.dayOfWeek == day }
+            .sortedWith(compareBy({ it.startHour }, { it.startMinute }, { it.fromPeriod }))
     }
 
-    fun nextLesson(): ScheduleItem? {
-        val state = uiState.value
-        val today = DateUtils.todayDayOfWeek()
-        val nowMins = DateUtils.nowMinutes()
-        val live = state.liveLessons
-            .filter { it.dayOfWeek == today }
-            .filter {
-                it.week.contains(state.selectedWeek, ignoreCase = true) ||
-                    it.week.equals("AB", true) || it.week.isBlank()
-            }
-            .sortedBy { it.period }
-        val fromLive = live.firstOrNull { lesson ->
-            val parts = lesson.endTime.split(":")
-            val end = parts[0].toInt() * 60 + parts.getOrElse(1) { "0" }.toInt()
-            end > nowMins
-        }
-        if (fromLive != null) {
-            return ScheduleItem(
-                dayOfWeek = fromLive.dayOfWeek,
-                weekType = fromLive.week,
-                period = fromLive.period,
-                startTime = fromLive.startTime,
-                endTime = fromLive.endTime,
-                subject = fromLive.subject,
-                room = fromLive.room,
-                teacher = fromLive.teacher
+    fun todayLunchItems(): List<String> {
+        val today = java.time.LocalDate.now().toString()
+        return _ui.value.menuDays.filter {
+            it.date == today && it.mealType.contains("Ebéd", ignoreCase = true)
+        }.flatMap { it.items }.distinct()
+    }
+
+    private fun cardsToJson(cards: List<TimetableCardDto>): String {
+        val arr = JSONArray()
+        cards.forEach { c ->
+            arr.put(
+                JSONObject()
+                    .put("date", c.date).put("dayOfWeek", c.dayOfWeek).put("fromPeriod", c.fromPeriod)
+                    .put("startHour", c.startHour).put("startMinute", c.startMinute)
+                    .put("endHour", c.endHour).put("endMinute", c.endMinute)
+                    .put("subjectShort", c.subjectShort).put("subject", c.subject)
+                    .put("teacherShort", c.teacherShort).put("teacher", c.teacher)
+                    .put("room", c.room).put("groupName", c.groupName).put("week", c.week)
+                    .put("filter", c.filter).put("type", c.type)
             )
         }
-        val todayItems = state.schedule
-            .filter { it.dayOfWeek == today && (it.weekType == state.selectedWeek || it.weekType == "AB") }
-            .sortedBy { it.period }
-        return todayItems.firstOrNull { DateUtils.isCurrentPeriod(it.startTime, it.endTime) }
-            ?: todayItems.firstOrNull { DateUtils.minutesUntil(it.startTime) != null }
-            ?: todayItems.firstOrNull()
+        return arr.toString()
     }
 
-    fun todayLunch(): LunchTicket? {
-        val today = DateUtils.todayDayOfWeek()
-        return uiState.value.lunchTickets.firstOrNull { it.dayOfWeek == today }
-            ?: uiState.value.lunchTickets.firstOrNull()
-    }
-
-    class Factory(private val repository: JedlikRepository) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return JedlikViewModel(repository) as T
+    private fun restoreOfflineTimetable(json: String) {
+        runCatching {
+            val arr = JSONArray(json)
+            val list = ArrayList<TimetableCardDto>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list += TimetableCardDto(
+                    date = o.optString("date"), dayOfWeek = o.optInt("dayOfWeek"), fromPeriod = o.optInt("fromPeriod"),
+                    startHour = o.optInt("startHour"), startMinute = o.optInt("startMinute"),
+                    endHour = o.optInt("endHour"), endMinute = o.optInt("endMinute"),
+                    subjectShort = o.optString("subjectShort"), subject = o.optString("subject"),
+                    teacherShort = o.optString("teacherShort"), teacher = o.optString("teacher"),
+                    room = o.optString("room"), groupName = o.optString("groupName"), week = o.optString("week"),
+                    filter = o.optString("filter"), type = o.optString("type")
+                )
+            }
+            _ui.update { it.copy(cards = list) }
         }
+    }
+
+    private fun menuToJson(days: List<MenuDay>): String {
+        val arr = JSONArray()
+        days.forEach { d ->
+            arr.put(JSONObject().put("date", d.date).put("mealType", d.mealType).put("items", JSONArray(d.items)))
+        }
+        return arr.toString()
+    }
+
+    private fun restoreOfflineMenu(json: String) {
+        runCatching {
+            val arr = JSONArray(json)
+            val list = ArrayList<MenuDay>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val itemsArr = o.optJSONArray("items") ?: JSONArray()
+                val items = (0 until itemsArr.length()).map { itemsArr.getString(it) }
+                list += MenuDay(o.optString("date"), o.optString("mealType"), items)
+            }
+            _ui.update { it.copy(menuDays = list) }
+        }
+    }
+
+    fun codeLabel(): String = when (_ui.value.profile.role) {
+        UserRole.TEACHER -> "Jedlik Tanár kód"
+        UserRole.STUDENT -> "Jedlik Diák kód"
+        UserRole.GUEST -> "Kód"
     }
 }
