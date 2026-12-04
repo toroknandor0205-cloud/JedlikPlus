@@ -33,22 +33,20 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "jedlik_plus.db"
                 )
-                    .addCallback(SeedCallback())
+                    .addCallback(object : Callback() {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            super.onCreate(db)
+                            // INSTANCE is assigned right after build(); seed shortly after
+                            CoroutineScope(Dispatchers.IO).launch {
+                                kotlinx.coroutines.delay(50)
+                                INSTANCE?.let { seedData(it) }
+                            }
+                        }
+                    })
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance
                 instance
-            }
-        }
-    }
-
-    private class SeedCallback : Callback() {
-        override fun onCreate(db: SupportSQLiteDatabase) {
-            super.onCreate(db)
-            INSTANCE?.let { database ->
-                CoroutineScope(Dispatchers.IO).launch {
-                    seedData(database)
-                }
             }
         }
 
