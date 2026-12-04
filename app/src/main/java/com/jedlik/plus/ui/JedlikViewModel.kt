@@ -7,41 +7,114 @@ import com.jedlik.plus.data.UserProfile
 import com.jedlik.plus.data.entity.LunchTicket
 import com.jedlik.plus.data.entity.ScheduleItem
 import com.jedlik.plus.data.repository.JedlikRepository
+import com.jedlik.plus.network.JedlikApi
+import com.jedlik.plus.network.JedlikClass
+import com.jedlik.plus.network.LiveLesson
 import com.jedlik.plus.util.DateUtils
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.LocalTime
 
 data class JedlikUiState(
     val profile: UserProfile = UserProfile(),
     val schedule: List<ScheduleItem> = emptyList(),
     val lunchTickets: List<LunchTicket> = emptyList(),
-    val selectedDay: Int = DateUtils.todayDayOfWeek(),
+    val selectedDay: Int = DateUtils.todayDayOfWeek().coerceIn(1, 5),
     val selectedWeek: String = "A",
+    val selectedClass: String = "11A",
+    val classes: List<JedlikClass> = emptyList(),
+    val liveLessons: List<LiveLesson> = emptyList(),
+    val isLoadingTimetable: Boolean = false,
+    val timetableError: String? = null,
+    val lastRefresh: String = "",
+    val loginError: String? = null,
+    val isLoggingIn: Boolean = false,
     val isLoading: Boolean = true
 )
 
 class JedlikViewModel(private val repository: JedlikRepository) : ViewModel() {
 
-    private val _selectedDay = MutableStateFlow(DateUtils.todayDayOfWeek())
+    private val _selectedDay = MutableStateFlow(DateUtils.todayDayOfWeek().coerceIn(1, 5))
     private val _selectedWeek = MutableStateFlow("A")
+    private val _selectedClass = MutableStateFlow("11A")
+    private val _classes = MutableStateFlow<List<JedlikClass>>(emptyList())
+    private val _liveLessons = MutableStateFlow<List<LiveLesson>>(emptyList())
+    private val _isLoadingTimetable = MutableStateFlow(false)
+    private val _timetableError = MutableStateFlow<String?>(null)
+    private val _lastRefresh = MutableStateFlow("")
+    private val _loginError = MutableStateFlow<String?>(null)
+    private val _isLoggingIn = MutableStateFlow(false)
+
+    private data class LiveBundle(
+        val selectedClass: String,
+        val classes: List<JedlikClass>,
+        val liveLessons: List<LiveLesson>,
+        val isLoadingTimetable: Boolean,
+        val timetableError: String?,
+        val lastRefresh: String,
+        val loginError: String?,
+        val isLoggingIn: Boolean
+    )
+
+    private val liveBundle = combine(
+        _selectedClass,
+        _classes,
+        _liveLessons,
+        _isLoadingTimetable,
+        _timetableError,
+        _lastRefresh,
+        _loginError,
+        _isLoggingIn
+    ) { values ->
+        LiveBundle(
+            selectedClass = values[0] as String,
+            classes = values[1] as List<JedlikClass>,
+            liveLessons = values[2] as List<LiveLesson>,
+            isLoadingTimetable = values[3] as Boolean,
+            timetableError = values[4] as String?,
+            lastRefresh = values[5] as String,
+            loginError = values[6] as String?,
+            isLoggingIn = values[7] as Boolean
+        )
+    }
 
     val uiState: StateFlow<JedlikUiState> = combine(
         repository.userProfile,
         repository.getSchedule(),
         repository.getAllLunchTickets(),
         _selectedDay,
-        _selectedWeek
-    ) { profile, schedule, tickets, day, week ->
+        _selectedWeek,
+        liveBundle
+    ) { values ->
+        val profile = values[0] as UserProfile
+        @Suppress("UNCHECKED_CAST")
+        val schedule = values[1] as List<ScheduleItem>
+        @Suppress("UNCHECKED_CAST")
+        val tickets = values[2] as List<LunchTicket>
+        val day = values[3] as Int
+        val week = values[4] as String
+        val live = values[5] as LiveBundle
         JedlikUiState(
             profile = profile,
             schedule = schedule,
             lunchTickets = tickets,
             selectedDay = day,
             selectedWeek = week.ifBlank { profile.preferredWeek },
+            selectedClass = live.selectedClass.ifBlank { profile.studentClass.ifBlank { "11A" } },
+            classes = live.classes,
+            liveLessons = live.liveLessons,
+            isLoadingTimetable = live.isLoadingTimetable,
+            timetableError = live.timetableError,
+            lastRefresh = live.lastRefresh,
+            loginError = live.loginError,
+            isLoggingIn = live.isLoggingIn,
             isLoading = false
         )
     }.stateIn(
@@ -53,9 +126,24 @@ class JedlikViewModel(private val repository: JedlikRepository) : ViewModel() {
     init {
         viewModelScope.launch {
             repository.userProfile.collect { profile ->
-                if (_selectedWeek.value == "A" && profile.preferredWeek != "A") {
+                if (profile.preferredWeek.isNotBlank()) {
                     _selectedWeek.value = profile.preferredWeek
                 }
+                if (profile.studentClass.isNotBlank()) {
+                    _selectedClass.value = profile.studentClass
+                }
+            }
+        }
+        viewModelScope.launch {
+            try {
+                _classes.value = JedlikApi.fetchClasses()
+            } catch (_: Exception) {
+            }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                refreshTimetable()
+                delay(5 * 60 * 1000L)
             }
         }
     }
@@ -66,8 +154,30 @@ class JedlikViewModel(private val repository: JedlikRepository) : ViewModel() {
 
     fun selectWeek(week: String) {
         _selectedWeek.value = week
+        viewModelScope.launch { repository.updateProfile(week = week) }
+    }
+
+    fun selectClass(classShort: String) {
+        _selectedClass.value = classShort
         viewModelScope.launch {
-            repository.updateProfile(week = week)
+            repository.updateProfile(studentClass = classShort)
+            refreshTimetable()
+        }
+    }
+
+    fun refreshTimetable() {
+        viewModelScope.launch {
+            val cls = _selectedClass.value.ifBlank { "11A" }
+            _isLoadingTimetable.value = true
+            _timetableError.value = null
+            try {
+                _liveLessons.value = JedlikApi.fetchCards(cls, LocalDate.now())
+                _lastRefresh.value = LocalTime.now().withSecond(0).withNano(0).toString()
+            } catch (e: Exception) {
+                _timetableError.value = e.message ?: "Órarend betöltési hiba"
+            } finally {
+                _isLoadingTimetable.value = false
+            }
         }
     }
 
@@ -75,6 +185,38 @@ class JedlikViewModel(private val repository: JedlikRepository) : ViewModel() {
         viewModelScope.launch {
             repository.updateProfile(name = name, studentClass = studentClass, code = code)
         }
+    }
+
+    fun login(email: String, password: String) {
+        viewModelScope.launch {
+            _isLoggingIn.value = true
+            _loginError.value = null
+            try {
+                if (!JedlikApi.isAllowedEmail(email)) {
+                    error("Csak @students.jedlik.eu vagy @jedlik.eu email engedélyezett")
+                }
+                val result = JedlikApi.login(email, password)
+                repository.updateProfile(
+                    name = result.name,
+                    studentClass = result.studentClass.ifBlank { _selectedClass.value },
+                    code = result.omIdentifier,
+                    email = result.loginName,
+                    token = result.token
+                )
+                if (result.studentClass.isNotBlank()) {
+                    _selectedClass.value = result.studentClass
+                    refreshTimetable()
+                }
+            } catch (e: Exception) {
+                _loginError.value = e.message ?: "Bejelentkezés sikertelen"
+            } finally {
+                _isLoggingIn.value = false
+            }
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch { repository.clearSession() }
     }
 
     fun addOrUpdateScheduleItem(item: ScheduleItem) {
@@ -85,9 +227,7 @@ class JedlikViewModel(private val repository: JedlikRepository) : ViewModel() {
     }
 
     fun deleteScheduleItem(item: ScheduleItem) {
-        viewModelScope.launch {
-            repository.deleteScheduleItem(item)
-        }
+        viewModelScope.launch { repository.deleteScheduleItem(item) }
     }
 
     suspend fun exportSchedule(): String {
@@ -105,20 +245,65 @@ class JedlikViewModel(private val repository: JedlikRepository) : ViewModel() {
 
     fun scheduleForSelectedDay(): List<ScheduleItem> {
         val state = uiState.value
+        val live = state.liveLessons
+            .filter { it.dayOfWeek == state.selectedDay }
+            .filter {
+                it.week.contains(state.selectedWeek, ignoreCase = true) ||
+                    it.week.equals("AB", true) || it.week.isBlank()
+            }
+            .sortedBy { it.period }
+        if (live.isNotEmpty()) {
+            return live.map {
+                ScheduleItem(
+                    dayOfWeek = it.dayOfWeek,
+                    weekType = it.week,
+                    period = it.period,
+                    startTime = it.startTime,
+                    endTime = it.endTime,
+                    subject = it.subject,
+                    room = it.room,
+                    teacher = it.teacher
+                )
+            }
+        }
         return state.schedule
-            .filter { it.dayOfWeek == state.selectedDay && it.weekType == state.selectedWeek }
+            .filter { it.dayOfWeek == state.selectedDay && (it.weekType == state.selectedWeek || it.weekType == "AB") }
             .sortedBy { it.period }
     }
 
     fun nextLesson(): ScheduleItem? {
         val state = uiState.value
         val today = DateUtils.todayDayOfWeek()
-        val todayItems = state.schedule
-            .filter { it.dayOfWeek == today && it.weekType == state.selectedWeek }
+        val nowMins = DateUtils.nowMinutes()
+        val live = state.liveLessons
+            .filter { it.dayOfWeek == today }
+            .filter {
+                it.week.contains(state.selectedWeek, ignoreCase = true) ||
+                    it.week.equals("AB", true) || it.week.isBlank()
+            }
             .sortedBy { it.period }
-        return todayItems.firstOrNull { !DateUtils.isCurrentPeriod(it.startTime, it.endTime) &&
-            (DateUtils.minutesUntil(it.startTime) != null || DateUtils.isCurrentPeriod(it.startTime, it.endTime)) }
-            ?: todayItems.firstOrNull { DateUtils.isCurrentPeriod(it.startTime, it.endTime) }
+        val fromLive = live.firstOrNull { lesson ->
+            val parts = lesson.endTime.split(":")
+            val end = parts[0].toInt() * 60 + parts.getOrElse(1) { "0" }.toInt()
+            end > nowMins
+        }
+        if (fromLive != null) {
+            return ScheduleItem(
+                dayOfWeek = fromLive.dayOfWeek,
+                weekType = fromLive.week,
+                period = fromLive.period,
+                startTime = fromLive.startTime,
+                endTime = fromLive.endTime,
+                subject = fromLive.subject,
+                room = fromLive.room,
+                teacher = fromLive.teacher
+            )
+        }
+        val todayItems = state.schedule
+            .filter { it.dayOfWeek == today && (it.weekType == state.selectedWeek || it.weekType == "AB") }
+            .sortedBy { it.period }
+        return todayItems.firstOrNull { DateUtils.isCurrentPeriod(it.startTime, it.endTime) }
+            ?: todayItems.firstOrNull { DateUtils.minutesUntil(it.startTime) != null }
             ?: todayItems.firstOrNull()
     }
 
