@@ -63,25 +63,34 @@ class JedlikViewModel(private val repository: JedlikRepository) : ViewModel() {
         val isLoggingIn: Boolean
     )
 
-    private val liveBundle = combine(
+    private val livePart1 = combine(
         _selectedClass,
         _classes,
         _liveLessons,
         _isLoadingTimetable,
-        _timetableError,
+        _timetableError
+    ) { selectedClass, classes, liveLessons, loading, err ->
+        Triple(selectedClass, classes, liveLessons) to (loading to err)
+    }
+
+    private val liveBundle = combine(
+        livePart1,
         _lastRefresh,
         _loginError,
         _isLoggingIn
-    ) { values ->
+    ) { part1, lastRefresh, loginError, isLoggingIn ->
+        val (triple, loadErr) = part1
+        val (selectedClass, classes, liveLessons) = triple
+        val (loading, err) = loadErr
         LiveBundle(
-            selectedClass = values[0] as String,
-            classes = values[1] as List<JedlikClass>,
-            liveLessons = values[2] as List<LiveLesson>,
-            isLoadingTimetable = values[3] as Boolean,
-            timetableError = values[4] as String?,
-            lastRefresh = values[5] as String,
-            loginError = values[6] as String?,
-            isLoggingIn = values[7] as Boolean
+            selectedClass = selectedClass,
+            classes = classes,
+            liveLessons = liveLessons,
+            isLoadingTimetable = loading,
+            timetableError = err,
+            lastRefresh = lastRefresh,
+            loginError = loginError,
+            isLoggingIn = isLoggingIn
         )
     }
 
@@ -90,17 +99,12 @@ class JedlikViewModel(private val repository: JedlikRepository) : ViewModel() {
         repository.getSchedule(),
         repository.getAllLunchTickets(),
         _selectedDay,
-        _selectedWeek,
-        liveBundle
-    ) { values ->
-        val profile = values[0] as UserProfile
-        @Suppress("UNCHECKED_CAST")
-        val schedule = values[1] as List<ScheduleItem>
-        @Suppress("UNCHECKED_CAST")
-        val tickets = values[2] as List<LunchTicket>
-        val day = values[3] as Int
-        val week = values[4] as String
-        val live = values[5] as LiveBundle
+        _selectedWeek
+    ) { profile, schedule, tickets, day, week ->
+        Triple(profile, schedule, tickets) to (day to week)
+    }.combine(liveBundle) { core, live ->
+        val (profile, schedule, tickets) = core.first
+        val (day, week) = core.second
         JedlikUiState(
             profile = profile,
             schedule = schedule,
