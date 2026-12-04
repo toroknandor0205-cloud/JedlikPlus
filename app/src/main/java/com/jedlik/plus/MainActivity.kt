@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -60,7 +61,9 @@ fun JedlikApp(viewModel: JedlikViewModel) {
                         currentRoute = route ?: JedlikDestination.Home.route,
                         onNavigate = { dest ->
                             nav.navigate(dest.route) {
-                                popUpTo(JedlikDestination.Home.route) { saveState = true }
+                                popUpTo(nav.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
                                 launchSingleTop = true
                                 restoreState = true
                             }
@@ -75,12 +78,26 @@ fun JedlikApp(viewModel: JedlikViewModel) {
                         HomeScreen(
                             viewModel = viewModel,
                             onOpenSettings = { nav.navigate(JedlikDestination.Settings.route) },
-                            onOpenTimetable = { nav.navigate(JedlikDestination.Timetable.route) { launchSingleTop = true } },
-                            onShowLunch = { nav.navigate(JedlikDestination.LunchPass.route) { launchSingleTop = true } },
+                            onOpenTimetable = {
+                                nav.navigate(JedlikDestination.Timetable.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            onShowLunch = {
+                                nav.navigate(JedlikDestination.LunchPass.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
                             onLogin = { nav.navigate(JedlikDestination.Login.route) }
                         )
                     }
-                    composable(JedlikDestination.Timetable.route) { TimetableScreen(viewModel) }
+                    composable(JedlikDestination.Timetable.route) {
+                        TimetableScreen(viewModel)
+                    }
                     composable(JedlikDestination.LunchPass.route) {
                         LunchPassScreen(
                             viewModel = viewModel,
@@ -101,7 +118,9 @@ fun JedlikApp(viewModel: JedlikViewModel) {
                             onSkip = { nav.popBackStack() },
                             onSuccess = {
                                 nav.popBackStack()
-                                nav.navigate(JedlikDestination.LunchPass.route) { launchSingleTop = true }
+                                nav.navigate(JedlikDestination.LunchPass.route) {
+                                    launchSingleTop = true
+                                }
                             }
                         )
                     }
