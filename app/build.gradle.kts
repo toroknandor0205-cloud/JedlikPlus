@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+import java.util.Base64
+
 android {
     namespace = "com.jedlik.plus"
     compileSdk = 35
@@ -13,9 +15,26 @@ android {
         applicationId = "com.jedlik.plus"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        create("jedlikDebug") {
+            val b64File = rootProject.file("keystore/jedlik-debug.b64")
+            val jksFile = rootProject.file("keystore/jedlik-debug.jks")
+            if (!jksFile.exists() && b64File.exists()) {
+                jksFile.parentFile.mkdirs()
+                jksFile.writeBytes(Base64.getDecoder().decode(b64File.readText().trim()))
+            }
+            if (jksFile.exists()) {
+                storeFile = jksFile
+                storePassword = "jedlikplus"
+                keyAlias = "jedlikdebug"
+                keyPassword = "jedlikplus"
+            }
+        }
     }
 
     buildTypes {
@@ -25,10 +44,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = signingConfigs.getByName("jedlikDebug")
         }
         debug {
             isMinifyEnabled = false
-            applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("jedlikDebug")
         }
     }
 
