@@ -1,8 +1,5 @@
 package com.jedlik.plus.ui.components
 
-import android.graphics.RenderEffect
-import android.graphics.RuntimeShader
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -10,15 +7,12 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.jedlik.plus.ui.theme.JedlikAccent
@@ -77,37 +71,9 @@ fun LiquidGlassCard(
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val glassModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val shader = remember {
-            RuntimeShader(
-                """
-                uniform shader content;
-                uniform float2 size;
-                half4 main(float2 fragCoord) {
-                    float2 uv = fragCoord / size;
-                    float noise = fract(sin(dot(uv, float2(12.9898, 78.233))) * 43758.5453);
-                    float vignette = 1.0 - length(uv - 0.5) * 0.45;
-                    half4 c = content.eval(fragCoord);
-                    c.rgb *= vignette;
-                    c.rgb += noise * 0.015;
-                    return c;
-                }
-                """.trimIndent()
-            )
-        }
-        Modifier.graphicsLayer {
-            shader.setFloatUniform("size", size.width, size.height)
-            renderEffect = RenderEffect
-                .createRuntimeShaderEffect(shader, "content")
-                .asComposeRenderEffect()
-        }
-    } else {
-        Modifier
-    }
     Box(
         modifier = modifier
             .clip(shape)
-            .then(glassModifier)
             .background(JedlikGlass)
             .border(
                 width = borderWidth,
