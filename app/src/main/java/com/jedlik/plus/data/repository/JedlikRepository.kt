@@ -38,8 +38,12 @@ class JedlikRepository(
         name: String? = null,
         studentClass: String? = null,
         code: String? = null,
-        week: String? = null
-    ) = userPrefs.updateProfile(name, studentClass, code, week)
+        week: String? = null,
+        email: String? = null,
+        token: String? = null
+    ) = userPrefs.updateProfile(name, studentClass, code, week, email, token)
+
+    suspend fun clearSession() = userPrefs.clearSession()
 
     suspend fun exportScheduleJson(items: List<ScheduleItem>): String {
         val array = JSONArray()
