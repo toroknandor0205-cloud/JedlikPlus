@@ -45,20 +45,25 @@ object JedlikInfoApi {
     fun fetchRooms(): List<TimetableOption> = getOptions("$BASE/timetable/classrooms")
 
     fun fetchCards(type: String, shortCode: String): List<TimetableCardDto> {
-        val bodyJson = when (type) {
-            "teacher" -> JSONObject().put("teacherShort", shortCode)
-            "classroom" -> JSONObject().put("classroomShort", shortCode)
-            else -> JSONObject().put("classShort", shortCode)
-        }
+        val bodyJson = JSONObject()
+            .put("class", if (type == "class") shortCode else JSONObject.NULL)
+            .put("classroom", if (type == "classroom") shortCode else JSONObject.NULL)
+            .put("teacher", if (type == "teacher") shortCode else JSONObject.NULL)
+            .put("full", false)
+
         val req = Request.Builder()
             .url("$BASE/timetable/cards")
             .post(bodyJson.toString().toRequestBody(jsonMedia))
             .header("Accept", "application/json")
             .build()
+
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) error("Órarend hiba: HTTP ${resp.code}")
-            val root = JSONObject(resp.body?.string().orEmpty())
-            val cards = root.optJSONArray("cards") ?: JSONArray()
+            val raw = resp.body?.string().orEmpty().trim()
+            if (raw.isEmpty()) return emptyList()
+
+            val parsed = parseObject(raw)
+            val cards = parsed.optJSONArray("cards") ?: JSONArray()
             val out = ArrayList<TimetableCardDto>(cards.length())
             for (i in 0 until cards.length()) {
                 val c = cards.getJSONObject(i)
@@ -81,8 +86,20 @@ object JedlikInfoApi {
                     type = c.optString("type")
                 )
             }
-            val filtered = out.filter { it.filter.equals(shortCode, ignoreCase = true) || it.filter.isBlank() }
-            return filtered.ifEmpty { out }
+            return out
+        }
+    }
+
+    private fun parseObject(raw: String): JSONObject {
+        val trimmed = raw.trim()
+        return try {
+            when {
+                trimmed.startsWith("{") -> JSONObject(trimmed)
+                trimmed.startsWith("\"") -> JSONObject(JSONArray("[$trimmed]").getString(0))
+                else -> JSONObject()
+            }
+        } catch (_: Exception) {
+            JSONObject()
         }
     }
 
@@ -90,7 +107,16 @@ object JedlikInfoApi {
         val req = Request.Builder().url(url).get().header("Accept", "application/json").build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            val arr = JSONArray(resp.body?.string().orEmpty())
+            val body = resp.body?.string().orEmpty().trim()
+            val arr = try {
+                when {
+                    body.startsWith("[") -> JSONArray(body)
+                    body.startsWith("\"") -> JSONArray(JSONArray("[$body]").getString(0))
+                    else -> JSONArray()
+                }
+            } catch (_: Exception) {
+                JSONArray()
+            }
             val list = ArrayList<TimetableOption>(arr.length())
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
@@ -99,7 +125,7 @@ object JedlikInfoApi {
                     name = o.optString("name").ifBlank { o.optString("short") }
                 )
             }
-            return list
+            return list.sortedBy { it.name.lowercase() }
         }
     }
 }
