@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -48,17 +46,22 @@ import com.jedlik.plus.util.QrGenerator
 @Composable
 fun LunchPassScreen(
     viewModel: JedlikViewModel,
-    onOpenFullscreen: () -> Unit
+    onOpenFullscreen: () -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
     val lunch = viewModel.todayLunch()
     val profile = state.profile
+    val loggedIn = profile.isLoggedIn
 
-    val qrBitmap: Bitmap? = remember(profile.studentCode, lunch?.menuCode, lunch?.date) {
-        val menuCode = lunch?.menuCode ?: "XX"
-        val date = lunch?.date ?: DateUtils.todayIso()
-        val payload = QrGenerator.buildPayload(profile.studentCode, date, menuCode)
-        QrGenerator.generateQrBitmap(payload, 512)
+    val qrBitmap: Bitmap? = remember(profile.studentCode, lunch?.menuCode, lunch?.date, loggedIn) {
+        if (!loggedIn || profile.studentCode.isBlank()) null
+        else {
+            val menuCode = lunch?.menuCode ?: "XX"
+            val date = lunch?.date ?: DateUtils.todayIso()
+            val payload = QrGenerator.buildPayload(profile.studentCode, date, menuCode)
+            QrGenerator.generateQrBitmap(payload, 512)
+        }
     }
 
     Column(
@@ -81,141 +84,112 @@ fun LunchPassScreen(
         LiquidGlassCard(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 24.dp,
-            highlight = true
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    JedlikLogo(iconSize = 28.dp, textSize = 16)
-                    StatusBadge(active = lunch?.isActive != false)
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(220.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(JedlikWhite)
-                        .padding(12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (qrBitmap != null) {
-                        Image(
-                            bitmap = qrBitmap.asImageBitmap(),
-                            contentDescription = "Ebédjegy QR-kód",
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Text(
-                    text = QrGenerator.formatDisplayCode(lunch?.code ?: "000000"),
-                    color = JedlikWhite,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = lunch?.menuName ?: "Nincs menü",
-                    color = JedlikSecondaryText,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = profile.studentName + " • " + profile.studentClass,
-                    color = JedlikSecondaryText.copy(alpha = 0.8f),
-                    fontSize = 12.sp
-                )
-
-                Spacer(Modifier.height(18.dp))
-
-                Button(
-                    onClick = onOpenFullscreen,
+            highlight = true,
+            content = {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = JedlikAccent,
-                        contentColor = JedlikWhite
-                    )
+                        .padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = "Menzás mód",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(28.dp))
-
-        Text(
-            text = "Heti jegyek",
-            color = JedlikSecondaryText,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            (1..5).forEach { day ->
-                val ticket = state.lunchTickets.firstOrNull { it.dayOfWeek == day }
-                val isToday = day == DateUtils.todayDayOfWeek()
-                LiquidGlassCard(
-                    modifier = Modifier
-                        .width(110.dp)
-                        .height(90.dp),
-                    cornerRadius = 16.dp,
-                    highlight = isToday
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        JedlikLogo(iconSize = 28.dp, textSize = 16)
+                        if (loggedIn) StatusBadge(active = lunch?.isActive != false)
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    if (!loggedIn) {
                         Text(
-                            text = DateUtils.dayName(day),
-                            color = if (isToday) JedlikAccent else JedlikSecondaryText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = ticket?.menuName?.take(18) ?: "—",
+                            text = "A QR kódhoz bejelentkezés szükséges",
                             color = JedlikWhite,
-                            fontSize = 12.sp,
-                            maxLines = 2
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = if (ticket?.isActive == true) "Aktív" else "—",
-                            color = if (ticket?.isActive == true) JedlikAccent else JedlikSecondaryText,
-                            fontSize = 11.sp
+                            text = "Használj @students.jedlik.eu vagy @jedlik.eu email címet a Beállításokban.",
+                            color = JedlikSecondaryText,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(Modifier.height(18.dp))
+                        Button(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = JedlikAccent,
+                                contentColor = JedlikWhite
+                            )
+                        ) {
+                            Text("Bejelentkezés", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(220.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(JedlikWhite)
+                                .padding(12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (qrBitmap != null) {
+                                Image(
+                                    bitmap = qrBitmap.asImageBitmap(),
+                                    contentDescription = "Ebédjegy QR-kód",
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        Text(
+                            text = profile.studentCode,
+                            color = JedlikWhite,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = lunch?.menuName ?: "Nincs menü adat",
+                            color = JedlikSecondaryText,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = listOf(profile.studentName, profile.studentClass)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" • "),
+                            color = JedlikSecondaryText.copy(alpha = 0.8f),
+                            fontSize = 12.sp
+                        )
+
+                        Spacer(Modifier.height(18.dp))
+
+                        Button(
+                            onClick = onOpenFullscreen,
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = JedlikAccent,
+                                contentColor = JedlikWhite
+                            )
+                        ) {
+                            Text("Menzás mód", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        }
                     }
                 }
             }
-        }
+        )
     }
 }
 
@@ -229,10 +203,13 @@ fun LunchFullscreenScreen(
     val profile = state.profile
 
     val qrBitmap: Bitmap? = remember(profile.studentCode, lunch?.menuCode) {
-        val menuCode = lunch?.menuCode ?: "XX"
-        val date = lunch?.date ?: DateUtils.todayIso()
-        val payload = QrGenerator.buildPayload(profile.studentCode, date, menuCode)
-        QrGenerator.generateQrBitmap(payload, 768)
+        if (profile.studentCode.isBlank()) null
+        else {
+            val menuCode = lunch?.menuCode ?: "XX"
+            val date = lunch?.date ?: DateUtils.todayIso()
+            val payload = QrGenerator.buildPayload(profile.studentCode, date, menuCode)
+            QrGenerator.generateQrBitmap(payload, 768)
+        }
     }
 
     Box(
@@ -252,11 +229,10 @@ fun LunchFullscreenScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                text = QrGenerator.formatDisplayCode(lunch?.code ?: "000000"),
+                text = profile.studentCode,
                 color = Color.Black,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 3.sp
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(8.dp))
             Text(
