@@ -59,6 +59,9 @@ class UserPreferences(private val context: Context) {
         )
     }
 
+    // Compatibility aliases used by older repository code
+    val userProfile: Flow<UserProfile> get() = profileFlow
+
     suspend fun login(email: String, displayName: String) {
         val normalized = email.trim().lowercase()
         val role = when {
@@ -81,6 +84,24 @@ class UserPreferences(private val context: Context) {
             p[KEY_LOGGED] = false
             p[KEY_CODE] = ""
             p[KEY_ROLE] = UserRole.GUEST.name
+        }
+    }
+
+    suspend fun clearSession() = logout()
+
+    suspend fun updateProfile(
+        name: String? = null,
+        studentClass: String? = null,
+        code: String? = null,
+        week: String? = null,
+        email: String? = null,
+        token: String? = null
+    ) {
+        context.dataStore.edit { p ->
+            name?.let { p[KEY_NAME] = it }
+            studentClass?.let { p[KEY_CLASS] = it }
+            code?.let { p[KEY_CODE] = it }
+            email?.let { p[KEY_EMAIL] = it }
         }
     }
 
@@ -123,3 +144,6 @@ class UserPreferences(private val context: Context) {
         }
     }
 }
+
+/** Compatibility type alias for older repository code. */
+typealias UserPreferencesRepository = UserPreferences
