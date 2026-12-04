@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -25,13 +26,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jedlik.plus.ui.JedlikViewModel
@@ -39,7 +39,6 @@ import com.jedlik.plus.ui.components.LiquidGlassCard
 import com.jedlik.plus.ui.theme.JedlikAccent
 import com.jedlik.plus.ui.theme.JedlikSecondaryText
 import com.jedlik.plus.ui.theme.JedlikWhite
-import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -47,14 +46,8 @@ fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
-    var name by remember(state.profile.studentName) { mutableStateOf(state.profile.studentName) }
-    var studentClass by remember(state.profile.studentClass) { mutableStateOf(state.profile.studentClass) }
-    var code by remember(state.profile.studentCode) { mutableStateOf(state.profile.studentCode) }
-    var importText by remember { mutableStateOf("") }
-    var exportText by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
+    var email by remember { mutableStateOf(state.profile.email) }
+    var password by remember { mutableStateOf("") }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = JedlikWhite,
@@ -91,123 +84,99 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(20.dp))
 
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Diák adatok",
-                    color = JedlikWhite,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Név") },
-                    colors = fieldColors,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = studentClass,
-                    onValueChange = { studentClass = it },
-                    label = { Text("Osztály") },
-                    colors = fieldColors,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it },
-                    label = { Text("Jedlik Diák kód") },
-                    colors = fieldColors,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(
-                    onClick = {
-                        viewModel.updateProfile(name, studentClass, code)
-                        message = "Adatok mentve – a QR azonnal frissül"
-                    },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = JedlikAccent)
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            content = {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Mentés", color = JedlikWhite, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Jedlik bejelentkezés",
+                        color = JedlikWhite,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        text = "Csak @students.jedlik.eu vagy @jedlik.eu email (Workspace). A diák kód és a QR bejelentkezés után jelenik meg.",
+                        color = JedlikSecondaryText,
+                        fontSize = 13.sp
+                    )
+
+                    if (state.profile.isLoggedIn) {
+                        Text(
+                            text = "Bejelentkezve: ${state.profile.nameOrEmail()}",
+                            color = JedlikWhite,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = "Osztály: ${state.profile.studentClass}",
+                            color = JedlikSecondaryText,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = "Diák kód (OM): ${state.profile.studentCode}",
+                            color = JedlikAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Button(
+                            onClick = { viewModel.logout() },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = JedlikAccent)
+                        ) {
+                            Text("Kijelentkezés", color = JedlikWhite, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = { email = it },
+                            label = { Text("Iskolai email") },
+                            colors = fieldColors,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = { Text("Jelszó") },
+                            colors = fieldColors,
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        state.loginError?.let {
+                            Text(text = it, color = JedlikAccent, fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = { viewModel.login(email, password) },
+                            enabled = !state.isLoggingIn,
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = JedlikAccent)
+                        ) {
+                            Text(
+                                if (state.isLoggingIn) "Bejelentkezés…" else "Bejelentkezés",
+                                color = JedlikWhite,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
-        }
-
-        Spacer(Modifier.height(20.dp))
-
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Órarend megosztás",
-                    color = JedlikWhite,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp
-                )
-                Text(
-                    text = "Exportáld JSON-ként, majd oszd meg osztálytársaiddal. Ők beilleszthetik az import mezőbe.",
-                    color = JedlikSecondaryText,
-                    fontSize = 13.sp
-                )
-                Button(
-                    onClick = {
-                        scope.launch {
-                            exportText = viewModel.exportSchedule()
-                            clipboard.setText(AnnotatedString(exportText))
-                            message = "Órarend a vágólapra másolva"
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = JedlikAccent.copy(alpha = 0.85f))
-                ) {
-                    Text("Exportálás (vágólap)", color = JedlikWhite)
-                }
-
-                OutlinedTextField(
-                    value = importText,
-                    onValueChange = { importText = it },
-                    label = { Text("Import JSON") },
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth().height(120.dp),
-                    maxLines = 6
-                )
-                Button(
-                    onClick = {
-                        if (importText.isNotBlank()) {
-                            viewModel.importSchedule(importText)
-                            message = "Órarend importálva"
-                            importText = ""
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = JedlikAccent)
-                ) {
-                    Text("Importálás", color = JedlikWhite, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-
-        if (message != null) {
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = message!!,
-                color = JedlikAccent,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
+        )
 
         Spacer(Modifier.height(24.dp))
         Text(
-            text = "Jedlik+ v1.0.0",
+            text = "Jedlik+ v1.1.0 · órarend: jedlikinfo.jedlik.eu",
             color = JedlikSecondaryText.copy(alpha = 0.6f),
             fontSize = 12.sp,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         )
     }
 }
+
+private fun com.jedlik.plus.data.UserProfile.nameOrEmail(): String =
+    studentName.ifBlank { email.ifBlank { "Diák" } }
