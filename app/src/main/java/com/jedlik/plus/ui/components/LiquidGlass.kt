@@ -3,7 +3,6 @@ package com.jedlik.plus.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -23,7 +22,7 @@ import com.jedlik.plus.ui.theme.JedlikPrimaryDark
 @Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit
+    content: @Composable () -> Unit
 ) {
     Box(
         modifier = modifier
@@ -57,9 +56,10 @@ fun LiquidGlassSurface(
                         )
                     )
                 )
-            },
-        content = content
-    )
+            }
+    ) {
+        content()
+    }
 }
 
 @Composable
@@ -68,7 +68,7 @@ fun LiquidGlassCard(
     cornerRadius: Dp = 22.dp,
     borderWidth: Dp = 1.dp,
     highlight: Boolean = false,
-    content: @Composable BoxScope.() -> Unit
+    content: @Composable () -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     Box(
@@ -95,7 +95,8 @@ fun LiquidGlassCard(
                     end = Offset.Infinite
                 ),
                 shape = shape
-            ),
-        content = content
-    )
+            )
+    ) {
+        content()
+    }
 }
