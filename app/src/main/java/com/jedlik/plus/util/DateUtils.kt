@@ -47,6 +47,11 @@ object DateUtils {
 
     fun todayIso(): String = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
 
+    fun nowMinutes(): Int {
+        val now = LocalTime.now()
+        return now.hour * 60 + now.minute
+    }
+
     fun isCurrentPeriod(start: String, end: String): Boolean {
         return try {
             val now = LocalTime.now()
