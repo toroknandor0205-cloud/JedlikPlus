@@ -8,21 +8,25 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -37,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.jedlik.plus.data.network.TimetableOption
 import com.jedlik.plus.ui.JedlikViewModel
 import com.jedlik.plus.ui.components.LiquidGlassCard
 import com.jedlik.plus.ui.theme.JedlikAccent
@@ -52,7 +58,7 @@ private val dayFull = listOf("Hétfő", "Kedd", "Szerda", "Csütörtök", "Pént
 fun TimetableScreen(viewModel: JedlikViewModel) {
     val state by viewModel.uiState.collectAsState()
     val items = viewModel.cardsForSelectedDay()
-    var pickMenu by remember { mutableStateOf(false) }
+    var pickOpen by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -79,9 +85,7 @@ fun TimetableScreen(viewModel: JedlikViewModel) {
         }
         Spacer(Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(JedlikGlass).padding(4.dp)
-        ) {
+        Row(modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(JedlikGlass).padding(4.dp)) {
             listOf("class" to "Osztály", "teacher" to "Tanár", "classroom" to "Terem").forEach { (mode, label) ->
                 val selected = state.profile.timetableMode == mode
                 Box(
@@ -98,40 +102,53 @@ fun TimetableScreen(viewModel: JedlikViewModel) {
         }
 
         Spacer(Modifier.height(10.dp))
-        Box {
-            LiquidGlassCard(
-                modifier = Modifier.fillMaxWidth().clickable { pickMenu = true },
-                content = {
-                    val label = when (state.profile.timetableMode) {
-                        "teacher" -> state.teachers.firstOrNull { it.short == state.profile.selectedTeacher }?.name
-                            ?: state.profile.selectedTeacher.ifBlank { "Válassz tanárt" }
-                        "classroom" -> state.rooms.firstOrNull { it.short == state.profile.selectedRoom }?.name
-                            ?: state.profile.selectedRoom.ifBlank { "Válassz termet" }
-                        else -> state.classes.firstOrNull { it.short == state.profile.selectedClass }?.name
-                            ?: state.profile.selectedClass
-                    }
-                    Text(label, color = JedlikWhite, modifier = Modifier.padding(14.dp), fontWeight = FontWeight.Medium)
-                }
-            )
-            DropdownMenu(expanded = pickMenu, onDismissRequest = { pickMenu = false }) {
-                when (state.profile.timetableMode) {
-                    "teacher" -> state.teachers.take(80).forEach {
-                        DropdownMenuItem(text = { Text(it.name) }, onClick = {
-                            viewModel.selectTeacher(it.short); pickMenu = false
-                        })
-                    }
-                    "classroom" -> state.rooms.take(80).forEach {
-                        DropdownMenuItem(text = { Text(it.name) }, onClick = {
-                            viewModel.selectRoom(it.short); pickMenu = false
-                        })
-                    }
-                    else -> state.classes.forEach {
-                        DropdownMenuItem(text = { Text(it.name) }, onClick = {
-                            viewModel.selectClass(it.short); pickMenu = false
-                        })
-                    }
+
+        val selectedLabel = when (state.profile.timetableMode) {
+            "teacher" -> state.teachers.firstOrNull { it.short == state.profile.selectedTeacher }?.name
+                ?: state.profile.selectedTeacher.ifBlank { "Válassz tanárt – koppints" }
+            "classroom" -> state.rooms.firstOrNull { it.short == state.profile.selectedRoom }?.name
+                ?: state.profile.selectedRoom.ifBlank { "Válassz termet – koppints" }
+            else -> state.classes.firstOrNull { it.short == state.profile.selectedClass }?.name
+                ?: state.profile.selectedClass.ifBlank { "Válassz osztályt – koppints" }
+        }
+
+        LiquidGlassCard(
+            modifier = Modifier.fillMaxWidth().clickable { pickOpen = true },
+            content = {
+                Row(
+                    Modifier.padding(14.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(selectedLabel, color = JedlikWhite, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Icon(Icons.Outlined.Search, contentDescription = null, tint = JedlikSecondaryText)
                 }
             }
+        )
+
+        if (pickOpen) {
+            val options = when (state.profile.timetableMode) {
+                "teacher" -> state.teachers
+                "classroom" -> state.rooms
+                else -> state.classes
+            }
+            OptionPickerDialog(
+                title = when (state.profile.timetableMode) {
+                    "teacher" -> "Tanár keresése"
+                    "classroom" -> "Terem keresése"
+                    else -> "Osztály választása"
+                },
+                options = options,
+                onSelect = { opt ->
+                    when (state.profile.timetableMode) {
+                        "teacher" -> viewModel.selectTeacher(opt.short)
+                        "classroom" -> viewModel.selectRoom(opt.short)
+                        else -> viewModel.selectClass(opt.short)
+                    }
+                    pickOpen = false
+                },
+                onDismiss = { pickOpen = false }
+            )
         }
 
         Spacer(Modifier.height(14.dp))
@@ -156,17 +173,15 @@ fun TimetableScreen(viewModel: JedlikViewModel) {
         }
 
         Spacer(Modifier.height(16.dp))
-        if (state.loading) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        when {
+            state.loading -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = JedlikAccent)
             }
-        } else if (items.isEmpty()) {
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), content = {
-                Text("Nincs óra ezen a napon (vagy még nincs betöltve).",
+            items.isEmpty() -> LiquidGlassCard(modifier = Modifier.fillMaxWidth(), content = {
+                Text("Nincs óra ezen a napon (vagy válassz osztályt / tanárt / termet).",
                     color = JedlikSecondaryText, modifier = Modifier.padding(24.dp))
             })
-        } else {
-            items.forEach { item ->
+            else -> items.forEach { item ->
                 LiquidGlassCard(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp), content = {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(40.dp)) {
@@ -196,5 +211,71 @@ fun TimetableScreen(viewModel: JedlikViewModel) {
         }
         Spacer(Modifier.height(8.dp))
         Text("Forrás: jedlikinfo.jedlik.eu", color = JedlikSecondaryText.copy(alpha = 0.6f), fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun OptionPickerDialog(
+    title: String,
+    options: List<TimetableOption>,
+    onSelect: (TimetableOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(query, options) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) options
+        else options.filter {
+            it.name.lowercase().contains(q) || it.short.lowercase().contains(q)
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.85f)
+                .clip(RoundedCornerShape(20.dp))
+                .background(JedlikPrimaryDark)
+                .padding(16.dp)
+        ) {
+            Text(title, color = JedlikWhite, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Keresés…", color = JedlikSecondaryText) },
+                leadingIcon = { Icon(Icons.Outlined.Search, null, tint = JedlikSecondaryText) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = JedlikWhite,
+                    unfocusedTextColor = JedlikWhite,
+                    focusedBorderColor = JedlikAccent,
+                    unfocusedBorderColor = JedlikSecondaryText.copy(alpha = 0.4f),
+                    cursorColor = JedlikAccent
+                )
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("${filtered.size} találat", color = JedlikSecondaryText, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(filtered, key = { it.short + it.name }) { opt ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(opt) }
+                            .padding(vertical = 12.dp, horizontal = 4.dp)
+                    ) {
+                        Text(opt.name, color = JedlikWhite, fontSize = 15.sp)
+                    }
+                }
+            }
+            Text(
+                "Bezárás",
+                color = JedlikAccent,
+                modifier = Modifier.align(Alignment.End).clickable { onDismiss() }.padding(8.dp)
+            )
+        }
     }
 }
