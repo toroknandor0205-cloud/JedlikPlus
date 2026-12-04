@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jedlik.plus.data.UserRole
 import com.jedlik.plus.ui.JedlikViewModel
 import com.jedlik.plus.ui.components.JedlikLogo
 import com.jedlik.plus.ui.components.LiquidGlassCard
@@ -36,20 +37,19 @@ import com.jedlik.plus.ui.components.StatusBadge
 import com.jedlik.plus.ui.theme.JedlikAccent
 import com.jedlik.plus.ui.theme.JedlikSecondaryText
 import com.jedlik.plus.ui.theme.JedlikWhite
-import com.jedlik.plus.util.DateUtils
 
 @Composable
 fun HomeScreen(
     viewModel: JedlikViewModel,
     onOpenSettings: () -> Unit,
     onOpenTimetable: () -> Unit,
-    onShowLunch: () -> Unit
+    onShowLunch: () -> Unit,
+    onLogin: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
-    val next = viewModel.nextLesson()
-    val lunch = viewModel.todayLunch()
-    val weekLabel = DateUtils.weekLabel(state.selectedWeek)
-    val dayName = DateUtils.currentDayName()
+    val next = viewModel.cardsForSelectedDay().firstOrNull()
+    val lunch = viewModel.todayLunchItems()
+    val profile = state.profile
 
     Column(
         modifier = Modifier
@@ -64,153 +64,109 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                JedlikLogo(iconSize = 36.dp, textSize = 20)
+                JedlikLogo(iconSize = 40.dp, textSize = 22)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "$weekLabel • $dayName",
+                    text = if (profile.isLoggedIn) profile.displayName else "Vendég mód",
                     color = JedlikSecondaryText,
                     fontSize = 13.sp
                 )
             }
             IconButton(onClick = onOpenSettings) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = "Beállítások",
-                    tint = JedlikWhite,
-                    modifier = Modifier.size(26.dp)
-                )
+                Icon(Icons.Outlined.Settings, contentDescription = "Beállítások", tint = JedlikWhite, modifier = Modifier.size(26.dp))
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-        Text(
-            text = "Következő óra",
-            color = JedlikSecondaryText,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium
-        )
+        if (!profile.isLoggedIn) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), content = {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Jelentkezz be Workspace e-maillel a QR-hez", color = JedlikWhite, fontWeight = FontWeight.Medium)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = onLogin,
+                        colors = ButtonDefaults.buttonColors(containerColor = JedlikAccent),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) { Text("Bejelentkezés", color = JedlikWhite) }
+                }
+            })
+            Spacer(modifier = Modifier.height(20.dp))
+        } else {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), highlight = true, content = {
+                Column(Modifier.padding(16.dp)) {
+                    Text(viewModel.codeLabel(), color = JedlikSecondaryText, fontSize = 12.sp)
+                    Text(profile.code, color = JedlikWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(
+                        if (profile.role == UserRole.TEACHER) "Tanár fiók" else "Diák fiók",
+                        color = JedlikAccent,
+                        fontSize = 13.sp
+                    )
+                }
+            })
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+
+        Text("Következő / mai órák", color = JedlikSecondaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Spacer(modifier = Modifier.height(8.dp))
-
         LiquidGlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenTimetable),
+            modifier = Modifier.fillMaxWidth().clickable { onOpenTimetable() },
             highlight = true,
             content = {
                 Column(modifier = Modifier.padding(18.dp)) {
                     if (next != null) {
-                        Text(
-                            text = next.subject,
-                            color = JedlikWhite,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Text(next.subject, color = JedlikWhite, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "${next.startTime} – ${next.endTime}  •  ${next.room}",
-                            color = JedlikSecondaryText,
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = next.teacher,
-                            color = JedlikSecondaryText,
-                            fontSize = 13.sp
-                        )
-                        val mins = DateUtils.minutesUntil(next.startTime)
-                        if (mins != null) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "Kezdés $mins perc múlva",
-                                color = JedlikAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        } else if (DateUtils.isCurrentPeriod(next.startTime, next.endTime)) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = "Most folyik",
-                                color = JedlikAccent,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Órarend megnyitása",
-                                color = JedlikWhite.copy(alpha = 0.7f),
-                                fontSize = 12.sp
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = JedlikWhite.copy(alpha = 0.7f),
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .padding(start = 4.dp)
-                            )
-                        }
+                        Text("${next.startTime} – ${next.endTime}  •  ${next.room}", color = JedlikSecondaryText, fontSize = 14.sp)
+                        Text(next.teacher, color = JedlikSecondaryText, fontSize = 13.sp)
                     } else {
-                        Text(
-                            text = "Nincs több óra ma",
-                            color = JedlikWhite,
-                            fontSize = 16.sp
-                        )
+                        Text("Nincs óra a kiválasztott napra – nyisd meg az órarendet", color = JedlikWhite, fontSize = 15.sp)
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Órarend (jedlikinfo)", color = JedlikWhite.copy(alpha = 0.7f), fontSize = 12.sp)
+                        Icon(Icons.Rounded.ArrowForward, null, tint = JedlikWhite.copy(alpha = 0.7f), modifier = Modifier.size(14.dp).padding(start = 4.dp))
                     }
                 }
             }
         )
 
         Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = "Mai ebédjegy",
-            color = JedlikSecondaryText,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium
-        )
+        Text("Mai ebéd", color = JedlikSecondaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Spacer(modifier = Modifier.height(8.dp))
-
-        LiquidGlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            content = {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = lunch?.menuName ?: "Nincs menü",
-                            color = JedlikWhite,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatusBadge(active = lunch?.isActive == true)
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = onShowLunch,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = JedlikAccent,
-                            contentColor = JedlikWhite
-                        )
-                    ) {
-                        Text(
-                            text = "Jegy mutatása",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp
-                        )
+        LiquidGlassCard(modifier = Modifier.fillMaxWidth(), content = {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = lunch.firstOrNull() ?: "Nincs menü adat",
+                        color = JedlikWhite,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusBadge(active = lunch.isNotEmpty())
+                }
+                if (lunch.size > 1) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    lunch.drop(1).take(4).forEach {
+                        Text("• $it", color = JedlikSecondaryText, fontSize = 13.sp)
                     }
                 }
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(
+                    onClick = onShowLunch,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = JedlikAccent)
+                ) {
+                    Text(if (profile.isLoggedIn) "QR / jegy mutatása" else "Részletek", fontWeight = FontWeight.SemiBold, color = JedlikWhite)
+                }
             }
-        )
+        })
     }
 }
