@@ -1,20 +1,27 @@
 package com.jedlik.plus.ui.screens
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,11 +32,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jedlik.plus.data.UserPreferences
+import com.jedlik.plus.auth.GoogleWorkspaceAuth
 import com.jedlik.plus.ui.JedlikViewModel
 import com.jedlik.plus.ui.components.JedlikLogo
 import com.jedlik.plus.ui.components.LiquidGlassCard
@@ -44,21 +52,32 @@ fun LoginScreen(
     onSkip: () -> Unit,
     onSuccess: () -> Unit
 ) {
-    var email by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
+    val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = JedlikWhite,
-        unfocusedTextColor = JedlikWhite,
-        focusedBorderColor = JedlikAccent,
-        unfocusedBorderColor = JedlikSecondaryText.copy(alpha = 0.4f),
-        cursorColor = JedlikAccent,
-        focusedLabelColor = JedlikSecondaryText,
-        unfocusedLabelColor = JedlikSecondaryText
-    )
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        loading = true
+        scope.launch {
+            try {
+                if (result.resultCode != Activity.RESULT_OK) {
+                    error = "Bejelentkezés megszakítva"
+                    return@launch
+                }
+                val auth = GoogleWorkspaceAuth.parseResult(result.data)
+                viewModel.login(auth.email, auth.displayName)
+                onSuccess()
+            } catch (t: Throwable) {
+                GoogleWorkspaceAuth.signOut(context)
+                error = t.message ?: "Bejelentkezés sikertelen"
+            } finally {
+                loading = false
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -70,75 +89,63 @@ fun LoginScreen(
     ) {
         JedlikLogo(iconSize = 56.dp, textSize = 28)
         Spacer(Modifier.height(12.dp))
-        Text("Google Workspace bejelentkezés", color = JedlikSecondaryText, fontSize = 14.sp)
+        Text(text = "Jedlik Workspace fiók", color = JedlikSecondaryText, fontSize = 14.sp)
         Spacer(Modifier.height(28.dp))
 
         LiquidGlassCard(modifier = Modifier.fillMaxWidth(), content = {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Csak iskolai e-mail", color = JedlikWhite, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Bejelentkezés Google-lal", color = JedlikWhite, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Text(
-                    "Engedélyezett: @students.jedlik.eu (diák) és @jedlik.eu (tanár).",
+                    text = "Csak az iskola Google Workspace fiókjával:\n• diák: @students.jedlik.eu\n• tanár: @jedlik.eu",
                     color = JedlikSecondaryText,
-                    fontSize = 13.sp
-                )
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it; error = null },
-                    label = { Text("E-mail") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Név (opcionális)") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
                 )
                 if (error != null) {
-                    Text(text = error!!, color = JedlikAccent, fontSize = 13.sp)
+                    Text(text = error!!, color = JedlikAccent, fontSize = 13.sp, textAlign = TextAlign.Center)
                 }
-                Button(
+                OutlinedButton(
                     onClick = {
-                        if (!UserPreferences.isAllowedEmail(email)) {
-                            error = "Csak @students.jedlik.eu vagy @jedlik.eu cím fogadható el"
-                            return@Button
-                        }
+                        error = null
                         loading = true
-                        scope.launch {
-                            try {
-                                viewModel.login(email, name)
-                                onSuccess()
-                            } catch (t: Throwable) {
-                                error = t.message ?: "Bejelentkezés sikertelen"
-                            } finally {
-                                loading = false
-                            }
+                        try {
+                            launcher.launch(GoogleWorkspaceAuth.signInIntent(context))
+                        } catch (t: Throwable) {
+                            error = t.message
+                            loading = false
                         }
                     },
-                    enabled = !loading && email.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = JedlikAccent)
+                    border = BorderStroke(1.dp, JedlikWhite.copy(alpha = 0.35f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = JedlikWhite)
                 ) {
-                    Text(if (loading) "Belépés..." else "Belépés", color = JedlikWhite, fontWeight = FontWeight.SemiBold)
+                    if (loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = JedlikWhite, strokeWidth = 2.dp)
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Outlined.MailOutline, contentDescription = null, tint = JedlikWhite)
+                            Text("Folytatás Google-lal", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        }
+                    }
                 }
+                Text(
+                    text = "A Google fiókválasztó jelenik meg. Más domainű Gmail elutasításra kerül.",
+                    color = JedlikSecondaryText.copy(alpha = 0.85f),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
             }
         })
 
         Spacer(Modifier.height(16.dp))
         TextButton(onClick = onSkip) {
-            Text("Folytatás bejelentkezés nélkül (órarend)", color = JedlikSecondaryText)
+            Text("Órarend bejelentkezés nélkül", color = JedlikSecondaryText)
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "QR és diák/tanár kód csak bejelentkezés után érhető el. Az órarend offline is megmarad.",
-            color = JedlikSecondaryText.copy(alpha = 0.8f),
-            fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
     }
 }
