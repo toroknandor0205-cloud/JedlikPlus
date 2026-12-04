@@ -119,6 +119,9 @@ fun JedlikApp(viewModel: JedlikViewModel, activity: ComponentActivity) {
                             viewModel = viewModel,
                             onOpenFullscreen = {
                                 navController.navigate(JedlikDestination.LunchFullscreen.route)
+                            },
+                            onOpenSettings = {
+                                navController.navigate(JedlikDestination.Settings.route)
                             }
                         )
                     }
