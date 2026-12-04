@@ -1,6 +1,5 @@
 package com.jedlik.plus.ui.screens
 
-import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -60,20 +59,34 @@ fun LoginScreen(
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        loading = true
         scope.launch {
+            loading = true
             try {
-                if (result.resultCode != Activity.RESULT_OK) {
-                    error = "Bejelentkezés megszakítva"
-                    return@launch
-                }
-                val auth = GoogleWorkspaceAuth.parseResult(result.data)
+                val auth = GoogleWorkspaceAuth.parseResult(result.resultCode, result.data)
                 viewModel.login(auth.email, auth.displayName)
                 onSuccess()
             } catch (t: Throwable) {
                 GoogleWorkspaceAuth.signOut(context)
                 error = t.message ?: "Bejelentkezés sikertelen"
             } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun startGoogleSignIn() {
+        error = null
+        val playErr = GoogleWorkspaceAuth.isPlayServicesOk(context)
+        if (playErr != null) {
+            error = playErr
+            return
+        }
+        loading = true
+        GoogleWorkspaceAuth.signOut(context) {
+            try {
+                launcher.launch(GoogleWorkspaceAuth.signInIntent(context))
+            } catch (t: Throwable) {
+                error = t.message ?: "Nem indítható a Google bejelentkezés"
                 loading = false
             }
         }
@@ -87,7 +100,7 @@ fun LoginScreen(
             .padding(top = 48.dp, bottom = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        JedlikLogo(iconSize = 56.dp, textSize = 28)
+        JedlikLogo(iconSize = 64.dp, textSize = 28)
         Spacer(Modifier.height(12.dp))
         Text(text = "Jedlik Workspace fiók", color = JedlikSecondaryText, fontSize = 14.sp)
         Spacer(Modifier.height(28.dp))
@@ -100,25 +113,16 @@ fun LoginScreen(
             ) {
                 Text("Bejelentkezés Google-lal", color = JedlikWhite, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Text(
-                    text = "Csak az iskola Google Workspace fiókjával:\n• diák: @students.jedlik.eu\n• tanár: @jedlik.eu",
+                    text = "Csak iskolai Google Workspace fiókkal:\n• diák: @students.jedlik.eu\n• tanár: @jedlik.eu",
                     color = JedlikSecondaryText,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center
                 )
                 if (error != null) {
-                    Text(text = error!!, color = JedlikAccent, fontSize = 13.sp, textAlign = TextAlign.Center)
+                    Text(text = error!!, color = JedlikAccent, fontSize = 12.sp, textAlign = TextAlign.Center)
                 }
                 OutlinedButton(
-                    onClick = {
-                        error = null
-                        loading = true
-                        try {
-                            launcher.launch(GoogleWorkspaceAuth.signInIntent(context))
-                        } catch (t: Throwable) {
-                            error = t.message
-                            loading = false
-                        }
-                    },
+                    onClick = { startGoogleSignIn() },
                     enabled = !loading,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(14.dp),
