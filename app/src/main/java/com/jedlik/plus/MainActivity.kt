@@ -1,7 +1,6 @@
 package com.jedlik.plus
 
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,7 +11,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -23,6 +22,7 @@ import com.jedlik.plus.ui.components.LiquidGlassBottomBar
 import com.jedlik.plus.ui.components.LiquidGlassSurface
 import com.jedlik.plus.ui.navigation.JedlikDestination
 import com.jedlik.plus.ui.screens.HomeScreen
+import com.jedlik.plus.ui.screens.LoginScreen
 import com.jedlik.plus.ui.screens.LunchFullscreenScreen
 import com.jedlik.plus.ui.screens.LunchPassScreen
 import com.jedlik.plus.ui.screens.SettingsScreen
@@ -33,50 +33,33 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        val app = application as JedlikPlusApp
         setContent {
             JedlikPlusTheme {
-                val viewModel: JedlikViewModel = viewModel(
-                    factory = JedlikViewModel.Factory(app.repository)
-                )
-                JedlikApp(viewModel = viewModel, activity = this)
+                val vm: JedlikViewModel = viewModel()
+                JedlikApp(vm)
             }
         }
     }
 }
 
 @Composable
-fun JedlikApp(viewModel: JedlikViewModel, activity: ComponentActivity) {
-    val navController = rememberNavController()
-    val backStack by navController.currentBackStackEntryAsState()
-    val currentRoute = backStack?.destination?.route ?: JedlikDestination.Home.route
-    val showBottomBar = currentRoute in listOf(
-        JedlikDestination.Home.route,
-        JedlikDestination.Timetable.route,
-        JedlikDestination.LunchPass.route
-    )
-    val isFullscreen = currentRoute == JedlikDestination.LunchFullscreen.route
-    if (isFullscreen) {
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val params = activity.window.attributes
-        params.screenBrightness = 1f
-        activity.window.attributes = params
-    } else {
-        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val params = activity.window.attributes
-        params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        activity.window.attributes = params
-    }
+fun JedlikApp(viewModel: JedlikViewModel) {
+    val nav = rememberNavController()
+    val backStack by nav.currentBackStackEntryAsState()
+    val route = backStack?.destination?.route
+    val hideBar = route == JedlikDestination.Login.route ||
+        route == JedlikDestination.LunchFullscreen.route ||
+        route == JedlikDestination.Settings.route
+
     LiquidGlassSurface(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            containerColor = androidx.compose.ui.graphics.Color.Transparent,
+            containerColor = Color.Transparent,
             bottomBar = {
-                if (showBottomBar) {
+                if (!hideBar) {
                     LiquidGlassBottomBar(
-                        currentRoute = currentRoute,
+                        currentRoute = route ?: JedlikDestination.Home.route,
                         onNavigate = { dest ->
-                            navController.navigate(dest.route) {
+                            nav.navigate(dest.route) {
                                 popUpTo(JedlikDestination.Home.route) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
@@ -86,56 +69,44 @@ fun JedlikApp(viewModel: JedlikViewModel, activity: ComponentActivity) {
                 }
             }
         ) { padding ->
-            Box(modifier = Modifier.padding(padding)) {
-                NavHost(
-                    navController = navController,
-                    startDestination = JedlikDestination.Home.route
-                ) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                NavHost(navController = nav, startDestination = JedlikDestination.Home.route) {
                     composable(JedlikDestination.Home.route) {
                         HomeScreen(
                             viewModel = viewModel,
-                            onOpenSettings = { navController.navigate(JedlikDestination.Settings.route) },
-                            onOpenTimetable = {
-                                navController.navigate(JedlikDestination.Timetable.route) {
-                                    popUpTo(JedlikDestination.Home.route) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            onShowLunch = {
-                                navController.navigate(JedlikDestination.LunchPass.route) {
-                                    popUpTo(JedlikDestination.Home.route) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            }
+                            onOpenSettings = { nav.navigate(JedlikDestination.Settings.route) },
+                            onOpenTimetable = { nav.navigate(JedlikDestination.Timetable.route) { launchSingleTop = true } },
+                            onShowLunch = { nav.navigate(JedlikDestination.LunchPass.route) { launchSingleTop = true } },
+                            onLogin = { nav.navigate(JedlikDestination.Login.route) }
                         )
                     }
-                    composable(JedlikDestination.Timetable.route) {
-                        TimetableScreen(viewModel = viewModel)
-                    }
+                    composable(JedlikDestination.Timetable.route) { TimetableScreen(viewModel) }
                     composable(JedlikDestination.LunchPass.route) {
                         LunchPassScreen(
                             viewModel = viewModel,
-                            onOpenFullscreen = {
-                                navController.navigate(JedlikDestination.LunchFullscreen.route)
-                            },
-                            onOpenSettings = {
-                                navController.navigate(JedlikDestination.Settings.route)
-                            }
+                            onOpenFullscreen = { nav.navigate(JedlikDestination.LunchFullscreen.route) },
+                            onLogin = { nav.navigate(JedlikDestination.Login.route) }
                         )
                     }
                     composable(JedlikDestination.Settings.route) {
                         SettingsScreen(
                             viewModel = viewModel,
-                            onBack = { navController.popBackStack() }
+                            onBack = { nav.popBackStack() },
+                            onLogin = { nav.navigate(JedlikDestination.Login.route) }
+                        )
+                    }
+                    composable(JedlikDestination.Login.route) {
+                        LoginScreen(
+                            viewModel = viewModel,
+                            onSkip = { nav.popBackStack() },
+                            onSuccess = {
+                                nav.popBackStack()
+                                nav.navigate(JedlikDestination.LunchPass.route) { launchSingleTop = true }
+                            }
                         )
                     }
                     composable(JedlikDestination.LunchFullscreen.route) {
-                        LunchFullscreenScreen(
-                            viewModel = viewModel,
-                            onClose = { navController.popBackStack() }
-                        )
+                        LunchFullscreenScreen(viewModel) { nav.popBackStack() }
                     }
                 }
             }
