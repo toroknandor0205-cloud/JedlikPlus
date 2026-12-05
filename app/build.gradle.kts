@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,7 +7,20 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-import java.util.Base64
+// Decode committed keystore before Android signingConfigs evaluate
+val jedlikKeystoreFile = rootProject.file("keystore/jedlik-debug.jks")
+val jedlikKeystoreB64 = rootProject.file("keystore/jedlik-debug.b64")
+if (!jedlikKeystoreFile.exists()) {
+    check(jedlikKeystoreB64.exists()) {
+        "Missing keystore/jedlik-debug.b64 — required for Google Sign-In SHA-1"
+    }
+    jedlikKeystoreFile.parentFile.mkdirs()
+    jedlikKeystoreFile.writeBytes(Base64.getDecoder().decode(jedlikKeystoreB64.readText().trim()))
+    println("Decoded jedlik-debug.jks (${jedlikKeystoreFile.length()} bytes)")
+}
+check(jedlikKeystoreFile.exists() && jedlikKeystoreFile.length() > 0) {
+    "Jedlik keystore missing after decode"
+}
 
 android {
     namespace = "com.jedlik.plus"
@@ -15,25 +30,17 @@ android {
         applicationId = "com.jedlik.plus"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.4.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
         create("jedlikDebug") {
-            val b64File = rootProject.file("keystore/jedlik-debug.b64")
-            val jksFile = rootProject.file("keystore/jedlik-debug.jks")
-            if (!jksFile.exists() && b64File.exists()) {
-                jksFile.parentFile.mkdirs()
-                jksFile.writeBytes(Base64.getDecoder().decode(b64File.readText().trim()))
-            }
-            if (jksFile.exists()) {
-                storeFile = jksFile
-                storePassword = "jedlikplus"
-                keyAlias = "jedlikdebug"
-                keyPassword = "jedlikplus"
-            }
+            storeFile = jedlikKeystoreFile
+            storePassword = "jedlikplus"
+            keyAlias = "jedlikdebug"
+            keyPassword = "jedlikplus"
         }
     }
 

@@ -46,6 +46,20 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace --no-daemon
 
+      - name: Print APK signing SHA-1 (must match Google Cloud)
+        run: |
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -n1)
+          echo "APK=$APK"
+          # Extract cert and print SHA-1
+          unzip -p "$APK" META-INF/*.RSA META-INF/*.DSA META-INF/*.EC 2>/dev/null | head -c 0
+          CERT=$(unzip -l "$APK" | awk '/META-INF\/.*\.(RSA|DSA|EC)$/ {print $4; exit}')
+          echo "Cert entry: $CERT"
+          unzip -p "$APK" "$CERT" > /tmp/apk-cert.der
+          keytool -printcert -file /tmp/apk-cert.der | tee /tmp/apk-cert.txt
+          echo "----"
+          echo "Expected SHA-1: 2F:4A:38:D1:02:DD:E7:21:1A:58:52:27:10:43:CC:57:0A:B2:CA:3D"
+          grep -E 'SHA1:' /tmp/apk-cert.txt
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
